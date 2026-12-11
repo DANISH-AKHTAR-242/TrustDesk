@@ -1,12 +1,13 @@
 import express, { Router, type Express, type Request } from 'express';
-import pino from 'pino';
 import { pinoHttp } from 'pino-http';
 import { env } from './config/env.js';
+import { logger } from './config/logger.js';
 import { notFoundError } from './errors/AppError.js';
 import { requireAuth } from './middleware/auth.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { requestId } from './middleware/requestId.js';
 import { enforcePolicy } from './middleware/policy.js';
+import { evalRateLimit, loginRateLimit } from './middleware/rateLimit.js';
 import { openRouter as authOpenRouter, router as authRouter } from './modules/auth/router.js';
 import { router as customersRouter } from './modules/customers/router.js';
 import { router as draftsRouter } from './modules/drafts/router.js';
@@ -23,7 +24,7 @@ import { router as triageRouter } from './modules/triage/router.js';
 
 export const APP_VERSION = '0.1.0';
 
-export const logger = pino({ level: env.LOG_LEVEL });
+export { logger } from './config/logger.js';
 
 export function createApp(): Express {
   const app = express();
@@ -47,9 +48,11 @@ export function createApp(): Express {
   // Every route under /api requires a bearer token (demo token or JWT) except POST /api/auth/login;
   // per-route role policies live in middleware/policy.ts and are enforced once, here.
   const api = Router();
+  api.use('/auth/login', loginRateLimit);
   api.use(authOpenRouter);
   api.use(requireAuth);
   api.use(enforcePolicy);
+  api.use('/eval-runs', (req, res, next) => (req.method === 'POST' ? evalRateLimit(req, res, next) : next()));
   api.use(authRouter);
   api.use(ticketsRouter);
   api.use(customersRouter);

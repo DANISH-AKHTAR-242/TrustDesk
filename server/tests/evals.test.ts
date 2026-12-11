@@ -51,11 +51,10 @@ describeWithDb('eval runner and evaluation report (AI_PROVIDER=mock)', () => {
     app = createApp();
     // Snapshot the deliverable so the suite can leave reports/ exactly as it found it.
     previousReport = await fs.readFile(path.join(paths.REPORTS_DIR, 'EVALUATION_REPORT.md'), 'utf8').catch(() => null);
-    full = track(await evals.runEvals({ provider: 'mock', persist: true }));
+    full = track(await evals.runEvals({ provider: 'mock', persist: true, writeReportFiles: true }));
   }, 60_000);
 
   afterAll(async () => {
-    await service.waitForBackgroundEvalRuns();
     if (draftIds.length > 0) await prisma.draftReply.deleteMany({ where: { draftId: { in: draftIds } } });
     if (runIds.length > 0) {
       await prisma.triageResult.deleteMany({ where: { runId: { in: runIds } } });
@@ -117,6 +116,16 @@ describeWithDb('eval runner and evaluation report (AI_PROVIDER=mock)', () => {
     await prisma.evalCase.delete({ where: { caseId: 'eval_test_bad_ticket' } });
   });
 
+  it('reconciles a platform-abandoned running row as failed on the next read', async () => {
+    const id = `eval_run_test_${Date.now().toString(36)}_stale`;
+    evalRunIds.push(id);
+    await evals.createRunRow(id, new Date(Date.now() - service.EVAL_RUN_STALE_AFTER_MS - 1_000), 'mock', ['eval_001']);
+    const run = await service.getEvalRun(id);
+    expect(run.status).toBe('failed');
+    expect(run.completed_at).not.toBeNull();
+    expect(run.error).toContain('function execution window');
+  });
+
   it('a report-write failure keeps the stored results, records report_error and raises ReportWriteError', async () => {
     const blocker = path.join(os.tmpdir(), `trustdesk-eval-blocker-${Date.now().toString(36)}`);
     await fs.writeFile(blocker, 'a file where the runner expects a directory', 'utf8');
@@ -124,7 +133,7 @@ describeWithDb('eval runner and evaluation report (AI_PROVIDER=mock)', () => {
     evalRunIds.push(id);
     await evals.createRunRow(id, new Date(), 'mock', ['eval_001']);
     try {
-      await expect(evals.runEvals({ caseIds: ['eval_001'], provider: 'mock', persist: true, evalRunId: id, outDir: blocker })).rejects.toBeInstanceOf(evals.ReportWriteError);
+      await expect(evals.runEvals({ caseIds: ['eval_001'], provider: 'mock', persist: true, writeReportFiles: true, evalRunId: id, outDir: blocker })).rejects.toBeInstanceOf(evals.ReportWriteError);
       const run = await service.getEvalRun(id);
       expect(run.status).toBe('completed');
       expect(run.error).toBeNull();
@@ -304,7 +313,7 @@ describeWithDb('eval runner and evaluation report (AI_PROVIDER=mock)', () => {
     expect(res.body.adversarial_summary).toHaveLength(3);
   });
 
-  it('POST /api/eval-runs is admin-only, answers 202 and completes in the background; the list is newest first', async () => {
+  it('POST /api/eval-runs is admin-only, awaits completion without filesystem reports, and lists newest first', async () => {
     const asAgent = await request(app).post('/api/eval-runs').set('Authorization', AGENT).send({});
     expect(asAgent.status).toBe(403);
     expect(asAgent.body.error.code).toBe('FORBIDDEN');
@@ -315,17 +324,12 @@ describeWithDb('eval runner and evaluation report (AI_PROVIDER=mock)', () => {
     expect(unknownCase.status).toBe(404);
 
     const started = await request(app).post('/api/eval-runs').set('Authorization', ADMIN).send({ case_ids: ['eval_001', 'eval_006'], provider: 'mock' });
-    expect(started.status).toBe(202);
-    expect(started.body).toMatchObject({ status: 'running' });
+    expect(started.status).toBe(201);
+    expect(started.body).toMatchObject({ status: 'completed' });
     const id = started.body.eval_run_id as string;
     expect(id).toMatch(/^eval_run_/);
     evalRunIds.push(id);
 
-    const immediate = await request(app).get(`/api/eval-runs/${id}`).set('Authorization', AGENT);
-    expect(immediate.status).toBe(200);
-    expect(['running', 'completed']).toContain(immediate.body.status);
-
-    await service.waitForBackgroundEvalRuns();
     const done = await request(app).get(`/api/eval-runs/${id}`).set('Authorization', AGENT);
     expect(done.status).toBe(200);
     expect(done.body.status).toBe('completed');
@@ -333,6 +337,7 @@ describeWithDb('eval runner and evaluation report (AI_PROVIDER=mock)', () => {
     expect(done.body.case_results.map((c: { case_id: string }) => c.case_id)).toEqual(['eval_001', 'eval_006']);
     expect(done.body.adversarial_summary.map((a: { case_id: string }) => a.case_id)).toEqual(['eval_006']);
     expect(done.body.metrics.citation_coverage).toBe(1);
+    expect(done.body.run_metadata.report_paths).toEqual({ json: null, markdown: null });
     track(done.body as EvalRunResult);
 
     const list = await request(app).get('/api/eval-runs').query({ limit: 100 }).set('Authorization', AGENT);

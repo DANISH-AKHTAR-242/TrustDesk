@@ -7,6 +7,7 @@ export type ErrorCode =
   | 'GUARDRAIL_BLOCKED'
   | 'TOOL_EXECUTION_FAILED'
   | 'AI_PROVIDER_ERROR'
+  | 'RATE_LIMITED'
   | 'INTERNAL_ERROR';
 
 export type ErrorDetails = Record<string, unknown> | null;

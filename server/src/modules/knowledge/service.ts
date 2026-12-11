@@ -7,6 +7,7 @@ import { DOCUMENT_REJECT_GROUPS } from '../../guardrails/patterns.js';
 import {
   chunkMarkdown,
   loadKnowledgeBase,
+  parseKnowledgeMarkdown,
   sha256,
   QUARANTINED_DOC_IDS,
   type ParsedDocument,
@@ -117,8 +118,10 @@ export async function ingestDocuments(inputs: IngestDocumentInput[]): Promise<In
   return { ingested: ids.length, document_ids: ids };
 }
 
-export async function reingestFromDisk(): Promise<IngestResult> {
-  const docs = await loadKnowledgeBase(KNOWLEDGE_BASE_DIR, REPO_ROOT);
+export async function reingestKnowledgeBase(bundle?: readonly { sourcePath: string; text: string }[]): Promise<IngestResult> {
+  const docs = bundle
+    ? bundle.map((file) => parseKnowledgeMarkdown(file.text, file.sourcePath))
+    : await loadKnowledgeBase(KNOWLEDGE_BASE_DIR, REPO_ROOT);
   for (const doc of docs) await persistParsedDocument(doc);
   return { ingested: docs.length, document_ids: docs.map((d) => d.docId) };
 }

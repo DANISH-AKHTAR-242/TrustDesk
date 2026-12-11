@@ -132,7 +132,7 @@ export const api = {
   listDocuments: () => get<{ items: DocumentListItem[]; total: number }>('/documents'),
   getDocument: (docId: string) => get<DocumentDetail>(`/documents/${enc(docId)}`),
 
-  startEvalRun: (provider: EvalProvider) => post<{ eval_run_id: string; status: 'running' }>('/eval-runs', { provider }),
+  startEvalRun: (provider: EvalProvider) => post<{ eval_run_id: string; status: 'completed' }>('/eval-runs', { provider }),
   getEvalRun: (evalRunId: string) => get<EvalRun>(`/eval-runs/${enc(evalRunId)}`),
   listEvalRuns: () => get<{ items: EvalRunSummary[]; total: number }>('/eval-runs?limit=20'),
 

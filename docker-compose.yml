@@ -1,9 +1,11 @@
 services:
   db:
     image: postgres:16
-    container_name: trustdesk-db
     ports:
-      - "5432:5432"
+      # Use 5433 by default so Docker does not collide with a locally installed
+      # PostgreSQL server on its conventional 5432 port. Override when needed:
+      #   TRUSTDESK_DB_PORT=55432 docker compose up -d
+      - "${TRUSTDESK_DB_PORT:-5433}:5432"
     environment:
       POSTGRES_USER: trustdesk
       POSTGRES_PASSWORD: trustdesk

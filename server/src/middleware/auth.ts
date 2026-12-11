@@ -12,11 +12,13 @@ export interface Principal {
 
 // Static demo tokens -> principals (CLAUDE.md D-007). Rebuilt per call so tests can swap env.
 function tokenTable(): ReadonlyMap<string, Principal> {
-  return new Map<string, Principal>([
+  if (!env.ALLOW_DEMO_TOKENS) return new Map();
+  const entries: Array<[string, Principal]> = [
     [env.DEMO_AGENT_TOKEN, { userId: 'usr_agent', role: 'support_agent' }],
     [env.DEMO_MANAGER_TOKEN, { userId: 'usr_manager', role: 'support_manager' }],
     [env.DEMO_ADMIN_TOKEN, { userId: 'usr_admin', role: 'admin' }],
-  ]);
+  ];
+  return new Map(entries.filter(([token]) => token.length > 0));
 }
 
 // A demo token (static fallback, D-007) or a JWT issued by POST /api/auth/login (Phase 11 item 4).

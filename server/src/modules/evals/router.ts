@@ -7,12 +7,13 @@ import { getEvalRun, listEvalRuns, startEvalRun } from './service.js';
 // Mounted under /api by app.ts (requireAuth applied).
 export const router = Router();
 
-// POST /api/eval-runs  [admin ONLY — middleware/policy.ts] -> 202 { eval_run_id, status: 'running' }; completes in the background
+// POST /api/eval-runs [admin ONLY] awaits the bounded run so Vercel cannot terminate
+// untracked work after the response. Results and terminal status are stored in PostgreSQL.
 router.post(
   '/eval-runs',
   asyncHandler(async (req, res) => {
     const body = startEvalRunBodySchema.parse(req.body);
-    res.status(202).json(await startEvalRun(body, getPrincipal(req)));
+    res.status(201).json(await startEvalRun(body, getPrincipal(req)));
   }),
 );
 

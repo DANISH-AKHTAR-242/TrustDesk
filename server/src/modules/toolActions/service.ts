@@ -41,10 +41,10 @@ export async function requestAction(input: RequestActionBody, principal: Princip
   const parsed = payloadSchemaFor(def.requiredFields).safeParse(input.payload);
   if (!parsed.success) {
     const missing = parsed.error.issues
-      .filter((i) => i.code === 'invalid_type' && i.received === 'undefined')
+      .filter((i) => i.code === 'invalid_type' && /received undefined/i.test(i.message))
       .map((i) => String(i.path[0]));
     const invalid = parsed.error.issues
-      .filter((i) => !(i.code === 'invalid_type' && i.received === 'undefined'))
+      .filter((i) => !(i.code === 'invalid_type' && /received undefined/i.test(i.message)))
       .map((i) => `${i.path.join('.')}: ${i.message}`);
     throw validationError(
       missing.length > 0

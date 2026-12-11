@@ -7,7 +7,7 @@ export type ActionStatus = (typeof ACTION_STATUSES)[number];
 export const requestActionBodySchema = z.object({
   ticket_id: z.string().min(1),
   tool_name: z.string().min(1),
-  payload: z.record(z.unknown()),
+  payload: z.record(z.string(), z.unknown()),
 });
 export type RequestActionBody = z.infer<typeof requestActionBodySchema>;
 

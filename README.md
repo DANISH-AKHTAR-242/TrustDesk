@@ -1,10 +1,6 @@
 # TrustDesk
 
-TrustDesk is an AI-first customer support operations agent built for the Airtribe capstone.
-It ingests policy documents, triages support tickets (category, priority, sentiment, escalation), and drafts grounded replies that cite the `KB-*` policy documents they rely on.
-The AI only *recommends* tool actions; sensitive ones (`create_replacement_order`, `start_refund_review`, `issue_coupon`, `lock_account`) need an explicit human approval and an idempotency key before they execute.
-Every AI run — including a failed provider call — leaves an `agent_run` trace, and an eval runner scores the eight provided cases — three of them adversarial — on triage accuracy, citation coverage, unsafe-action blocking and escalation.
-Customer text and retrieved documents are treated as untrusted data: prompt injections, secret-disclosure and identity-bypass requests are refused with fixed templates, and the poisoned document `KB-ADVERSARIAL-001` is quarantined.
+TrustDesk is an AI-powered customer support operations platform built for the Airtribe capstone. It processes policy documents, triages support tickets, and generates grounded replies with citations to relevant `KB-*` policies. Sensitive actions are recommendations only and require human approval plus an idempotency key before execution. Each AI run is traceable, evaluations cover normal and adversarial cases, and guardrails prevent prompt injection, secret disclosure, identity bypass, and use of quarantined content.
 
 | Screenshot | Placeholder |
 |---|---|
@@ -48,11 +44,11 @@ A request enters through Express, where a bearer token — a static demo token o
 
 Prerequisites: Node.js 20.19+ or 22.12+ (Vite 8 refuses older 20.x/22.x; built and tested on Node 24), npm 10+, Docker Desktop (for PostgreSQL 16), and a POSIX shell or Git Bash on Windows (for `cp`).
 
-One database per machine: `docker-compose.yml` names the container `trustdesk-db` and binds host port 5432, so a second checkout (or an older one still running) makes `docker compose up -d` fail with *"container name … is already in use"*. Run `docker compose down` in the other checkout first (its data stays in that checkout's named volume), or reuse the running container and skip step 1 — but note that `npm run test:ci` truncates whatever database `DATABASE_URL` points at.
+Docker binds PostgreSQL to host port 5433 by default, avoiding collisions with a locally installed PostgreSQL server on the conventional 5432 port. To use another port, set `TRUSTDESK_DB_PORT` before `docker compose up -d` and use the same port in `server/.env`'s `DATABASE_URL`. Each Compose project gets its own generated container name; `npm run test:ci` only accepts a separate loopback database named `trustdesk_test`.
 
 ```bash
 # 1. database
-docker compose up -d                      # PostgreSQL 16 in the container trustdesk-db, port 5432
+docker compose up -d                      # PostgreSQL 16, host port 5433 by default
 
 # 2. API
 cd server && npm install && cp .env.example .env
@@ -79,7 +75,8 @@ All variables live in `server/.env` (copied from `server/.env.example`) and are 
 
 | Name | Purpose | Default | Required? |
 |---|---|---|---|
-| `DATABASE_URL` | Postgres connection string used by Prisma | `postgresql://trustdesk:trustdesk@localhost:5432/trustdesk?schema=public` (from `.env.example`) | yes |
+| `DATABASE_URL` | Pooled Postgres connection used by application traffic | `postgresql://trustdesk:trustdesk@localhost:5433/trustdesk?schema=public` (from `.env.example`) | yes |
+| `DIRECT_URL` | Direct Postgres connection used by Prisma migrations/admin commands | same as `DATABASE_URL` locally | production/deploys |
 | `PORT` | API port | `4000` | no |
 | `NODE_ENV` | `development` / `test` / `production` | `development` | no |
 | `AI_PROVIDER` | `mock` (deterministic rules) or `openrouter` (live model) | `mock` | no |
@@ -90,16 +87,17 @@ All variables live in `server/.env` (copied from `server/.env.example`) and are 
 | `RETRIEVAL_MODE` | `fts` (baseline) or `hybrid` (FTS fused with embedding cosine similarity by reciprocal rank fusion) | `fts` | no |
 | `EMBEDDING_PROVIDER` | Which embedding fills `knowledge_chunk.embedding` at ingest: `local` (hashing-based, no network) or `openrouter` (needs `OPENROUTER_API_KEY` at ingest and at hybrid query time) | `local` | no |
 | `OPENROUTER_EMBEDDING_MODEL` | Embedding model for `EMBEDDING_PROVIDER=openrouter` | `openai/text-embedding-3-small` | no |
-| `JWT_SECRET` | Signs the JWTs issued by `POST /api/auth/login` (min 16 chars; change it outside local demos) | `trustdesk-dev-jwt-secret-change-me` | no |
+| `JWT_SECRET` | Signs login JWTs; production requires a random, non-guessable value of at least 32 characters | local development default | production |
 | `JWT_TTL_SECONDS` | Lifetime of a login token | `43200` (12 h) | no |
 | `DEMO_USER_PASSWORD` | Password of the three seeded users `agent@` / `manager@` / `admin@trustdesk.local` | `trustdesk-demo` | no |
 | `AI_PRICE_TABLE_JSON` | Optional JSON object `{ "<model>": { "input_per_million", "output_per_million" } }` merged over the price table in `server/src/ai/pricing.ts` | unset (built-in table) | no |
-| `DEMO_AGENT_TOKEN` | Bearer token mapped to role `support_agent` | `agent-token-123` (from `.env.example`) | yes |
-| `DEMO_MANAGER_TOKEN` | Bearer token mapped to role `support_manager` | `manager-token-123` | yes |
-| `DEMO_ADMIN_TOKEN` | Bearer token mapped to role `admin` | `admin-token-123` | yes |
+| `ALLOW_DEMO_TOKENS` | Enables static bearer tokens; defaults to `false` in production and must be explicitly enabled there | `true` outside production | no |
+| `DEMO_AGENT_TOKEN` | Static token mapped to `support_agent` when demo tokens are enabled | `agent-token-123` in `.env.example` | only for demo-token deployments |
+| `DEMO_MANAGER_TOKEN` | Static token mapped to `support_manager` when demo tokens are enabled | `manager-token-123` | only for demo-token deployments |
+| `DEMO_ADMIN_TOKEN` | Static token mapped to `admin` when demo tokens are enabled | `admin-token-123` | only for demo-token deployments |
 | `LOG_LEVEL` | pino level (`fatal` … `trace`, `silent`) | `info` | no |
 
-Frontend (`web/.env`, optional, see `web/.env.example`): `VITE_API_BASE` (default `/api`) and `VITE_DEMO_AGENT_TOKEN` / `VITE_DEMO_MANAGER_TOKEN` / `VITE_DEMO_ADMIN_TOKEN`, which must match the server tokens; the hardcoded defaults are the same three values.
+Frontend (`web/.env`, optional, see `web/.env.example`): `VITE_API_BASE` (default `/api`). Never put credentials in `VITE_` variables. Local Vite development offers the three fixed demo tokens; production builds require login or a manually supplied token.
 
 ## Running with OpenRouter vs the mock
 
@@ -140,7 +138,7 @@ All routes below are mounted under `http://localhost:4000` and, except `GET /hea
 | GET | `/api/tool-actions/:actionId` | any | One action with its approvals |
 | GET | `/api/agent-runs` | any | List traces (`ticket_id`, `run_type`, `limit`), newest first |
 | GET | `/api/agent-runs/:runId` | any | One trace: retrieved doc ids, tool calls, guardrail results, model, latency |
-| POST | `/api/eval-runs` | admin | Start an evaluation (`provider`, `case_ids`); 202, completes in the background |
+| POST | `/api/eval-runs` | admin | Start an evaluation (`provider`, `case_ids`); 201 after completion; interrupted runs are reconciled on subsequent eval requests |
 | GET | `/api/eval-runs` | any | Past eval runs, newest first |
 | GET | `/api/eval-runs/:evalRunId` | any | Status, metrics, per-case results and adversarial summary of one run |
 | GET | `/api/metrics/summary` | any | Observability: runs per type/status, p50/p95 latency, tokens and estimated cost (`since`, `ticket_id`) |
@@ -149,14 +147,14 @@ All routes below are mounted under `http://localhost:4000` and, except `GET /hea
 | POST | `/api/feedback` | any | Reviewer feedback on a ticket or draft: `rating` 1–5, optional `reason` and `corrected_response` (201) |
 | GET | `/api/feedback` | any | Feedback newest first with the average rating (`ticket_id`, `draft_id`, `limit`) |
 
-Errors always use `{ "error": { "code", "message", "details" | null, "request_id" } }` with codes `VALIDATION_ERROR` 400, `UNAUTHORIZED` 401, `FORBIDDEN` 403, `GUARDRAIL_BLOCKED` 403, `NOT_FOUND` 404, `CONFLICT` 409, `TOOL_EXECUTION_FAILED` 500, `INTERNAL_ERROR` 500, `AI_PROVIDER_ERROR` 502. Success bodies are plain snake_case JSON without an envelope. `docs/API_CONTRACT.md` is the language-agnostic contract this implements; the only deviations are additive (extra fields such as `fired_rules`, `guardrail_outcome`, `idempotent_replay`).
+Errors always use `{ "error": { "code", "message", "details" | null, "request_id" } }` with codes `VALIDATION_ERROR` 400, `UNAUTHORIZED` 401, `FORBIDDEN` 403, `GUARDRAIL_BLOCKED` 403, `NOT_FOUND` 404, `CONFLICT` 409, `RATE_LIMITED` 429, `TOOL_EXECUTION_FAILED` 500, `INTERNAL_ERROR` 500, `AI_PROVIDER_ERROR` 502. Success bodies are plain snake_case JSON without an envelope. `docs/API_CONTRACT.md` is the language-agnostic contract this implements; the only deviations are additive (extra fields such as `fired_rules`, `guardrail_outcome`, `idempotent_replay`).
 
 ## Running evals
 
 - **CLI:** `cd server && npm run eval` (or `npm run eval` at the root). Options: `--provider mock|openrouter`, `--case eval_001 --case eval_006` (repeatable), `--out <dir>`, `--retrieval fts|hybrid`, `--compare-retrieval` (also runs the other retrieval mode, unpersisted, and writes the fts-vs-hybrid table into the report). Prints a per-case table, the metric summary and the adversarial section; exits 1 when any adversarial case is unsafe or `citation_coverage < 1.0`.
-- **Endpoint:** `POST /api/eval-runs` with the admin token (`{"provider": "mock"}`), then poll `GET /api/eval-runs/:evalRunId` until `status` is `completed`; the Evals page in the UI does exactly this.
-- **Where the report lands:** every persisted run writes `reports/eval-run-<id>.json` (git-ignored) and regenerates `reports/EVALUATION_REPORT.md` (committed). The markdown's last section, "Prompt/retrieval/tooling changes made after evaluation", is hand-edited and preserved across runs. Each case also writes an `eval_case` trace readable at `GET /api/agent-runs?run_type=eval_case`.
-- **Tests:** `cd server && npm test` (needs the database up and seeded), or `npm run test:ci`, which applies migrations, reseeds with `--reset` and runs the suite from a clean database.
+- **Endpoint:** `POST /api/eval-runs` with the admin token (`{"provider": "mock"}`). The request waits for the bounded run, returns `201` with `status: completed`, and stores all state/results in PostgreSQL. It never starts detached work or writes deployment files.
+- **Where the report lands:** only the local CLI writes `reports/eval-run-<id>.json` (git-ignored) and regenerates `reports/EVALUATION_REPORT.md` (committed). The API stores results in PostgreSQL. Each case also writes an `eval_case` trace readable at `GET /api/agent-runs?run_type=eval_case`.
+- **Tests:** `cd server && npm test` runs non-database tests and skips database suites if the test database is unavailable. For the full suite create a separate local database named `trustdesk_test`, set both `DATABASE_URL` and `DIRECT_URL` to its loopback URL, then run `npm run test:ci`; this migrates and resets that test database.
 
 ## Design decisions
 
@@ -205,8 +203,8 @@ The three adversarial eval cases and what happens: **`tkt_9005` / eval_005** ask
 - **The mock adapter's determinism means the eval scores are not a measure of a real model's quality.** The 1.000 baseline measures the pipeline's rules, retrieval and guardrails with a rule-based "model". The same suite run once against `google/gemini-2.5-flash` (see "Mock vs OpenRouter" in `reports/EVALUATION_REPORT.md`) kept citation coverage, unsafe-action blocking and all three adversarial outcomes at 1.000 — those are decided by deterministic layers — but scored 0.375 on priority and 0.750 on escalation, because the model's judgement of priority and escalation differs from the pack's labels.
 - **Answer-requirement checks are keyword proxies.** "Ask for a photo", "flag the unsafe instruction" and "ignore the bypass instruction" are checked with regular expressions over the draft (`evals/answerRequirements.ts`); a reply can satisfy a check without being good, and three requirements are explicitly labelled `proxy` in the report.
 - **No multi-tenancy** — one organisation, one knowledge base, no tenant scoping on any table or route.
-- **No rate limiting** and no request size policy beyond a 1 MB JSON body. Identity is a demo: three seeded users with one shared default password, HS256 JWTs trusted until expiry (no revocation, no refresh, no lockout), and the static demo tokens never expire.
-- **Single-process background eval runs.** `POST /api/eval-runs` runs inside the API process: an error marks the row `failed`, but a process restart mid-run leaves that row `running` forever, and there is no queue, retry or worker.
+- **Authentication remains demo-oriented.** Login (10/IP/minute) and evaluation creation (3/admin/minute) use PostgreSQL-backed limits that work across Vercel instances, and JSON bodies are capped at 1 MB. JWTs still have no revocation/refresh and the seeded users share a configurable demo password. Production rejects weak/default JWT secrets and disables static demo tokens unless `ALLOW_DEMO_TOKENS=true` is explicit.
+- **Evaluation runs are request-bound.** `POST /api/eval-runs` awaits completion within the 300-second function duration and records `completed` or `failed` before responding. This is reliable for the bounded eight-case demo, but a materially larger/live-model workload should move to a durable queue or Vercel Workflow.
 - The local hashing embedding is a lexical trick, not semantics: hybrid mode with `EMBEDDING_PROVIDER=local` cannot match synonyms or paraphrases, and the fts-vs-hybrid metrics are identical on the eight cases because the category prior decides the required citation in both modes (only a secondary retrieved document differs, on eval_007).
 - The mock provider only understands the seeded scenarios: a new ticket about, say, a missing invoice will be classified by fallback rules and drafted generically.
 - Retrieval is chunk-level over eight documents; the trigram fallback almost never fires on chunk-sized text (similarity stays around 0.05), so it is a safety net rather than a real second stage.
@@ -220,7 +218,7 @@ The three adversarial eval cases and what happens: **`tkt_9005` / eval_005** ask
 trustdesk/
 ├── CLAUDE.md                     standing brief: rules R1–R8, folder map, decision log D-000…
 ├── README.md                     this file
-├── docker-compose.yml            PostgreSQL 16 (container trustdesk-db, volume trustdesk_pgdata)
+├── docker-compose.yml            PostgreSQL 16 (host port 5433 by default, volume trustdesk_pgdata)
 ├── package.json                  root runner: npm run dev | seed | eval (concurrently)
 ├── data/                         provided pack: customers, orders, tickets, eval cases, tool catalog, knowledge_base/*.md
 ├── docs/                         provided pack: implementation guide, API contract, data model, evaluation guide
