@@ -15,9 +15,9 @@ import { Tooltip } from '../components/ui/Tooltip.tsx'
 export type Role = 'support_agent' | 'support_manager' | 'admin'
 
 export const DEMO_TOKENS: Record<Role, string> = {
-  support_agent: import.meta.env.VITE_DEMO_AGENT_TOKEN ?? 'agent-token-123',
-  support_manager: import.meta.env.VITE_DEMO_MANAGER_TOKEN ?? 'manager-token-123',
-  admin: import.meta.env.VITE_DEMO_ADMIN_TOKEN ?? 'admin-token-123',
+  support_agent: import.meta.env.DEV ? 'agent-token-123' : '',
+  support_manager: import.meta.env.DEV ? 'manager-token-123' : '',
+  admin: import.meta.env.DEV ? 'admin-token-123' : '',
 }
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -57,7 +57,7 @@ export function roleFromJwt(token: string): { role: Role; name: string | null } 
 }
 
 export function roleForToken(token: string): Role | null {
-  for (const role of Object.keys(DEMO_TOKENS) as Role[]) if (DEMO_TOKENS[role] === token) return role
+  for (const role of Object.keys(DEMO_TOKENS) as Role[]) if (token && DEMO_TOKENS[role] === token) return role
   return roleFromJwt(token)?.role ?? null
 }
 
@@ -140,7 +140,7 @@ export function TokenSelector() {
   // A demo token or a JWT highlights its role; an override that matches nothing shows a "custom" segment.
   const tab: RoleTab = session.role ?? 'custom'
   const items = [
-    ...(Object.keys(DEMO_TOKENS) as Role[]).map((role) => ({ value: role as RoleTab, label: ROLE_LABELS[role], title: DEMO_TOKENS[role] })),
+    ...(Object.keys(DEMO_TOKENS) as Role[]).filter((role) => DEMO_TOKENS[role]).map((role) => ({ value: role as RoleTab, label: ROLE_LABELS[role], title: DEMO_TOKENS[role] })),
     ...(tab === 'custom' ? [{ value: 'custom' as RoleTab, label: 'custom', title: session.token }] : []),
   ]
   return (

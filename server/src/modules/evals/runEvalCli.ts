@@ -121,7 +121,7 @@ async function main(): Promise<number> {
   const cli = parseCli(process.argv.slice(2));
   process.stdout.write(`${bold('TrustDesk eval')} provider=${cli.provider} cases=${cli.caseIds ? cli.caseIds.join(',') : 'all'} retrieval=${cli.retrievalMode ?? 'env default'}${cli.compareRetrieval ? ' (+comparison with the other mode)' : ''}\n\n`);
 
-  const result = await runEvals({ caseIds: cli.caseIds, provider: cli.provider, persist: true, outDir: cli.outDir, retrievalMode: cli.retrievalMode, compareRetrieval: cli.compareRetrieval });
+  const result = await runEvals({ caseIds: cli.caseIds, provider: cli.provider, persist: true, writeReportFiles: true, outDir: cli.outDir, retrievalMode: cli.retrievalMode, compareRetrieval: cli.compareRetrieval });
 
   process.stdout.write(`${dim(`run ${result.eval_run_id} | model(s): ${result.run_metadata.model_names.join(', ') || 'n/a'} | prompts: ${result.run_metadata.prompt_versions.join(', ')} | ${result.run_metadata.duration_ms ?? 0} ms`)}\n\n`);
   printCaseTable(result);

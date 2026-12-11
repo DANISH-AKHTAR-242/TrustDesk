@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../../middleware/asyncHandler.js';
 import { docIdParamSchema, ingestBodySchema, searchQuerySchema } from './schemas.js';
 import { searchKnowledge } from './search.js';
-import { getDocument, ingestDocuments, listDocuments, reingestFromDisk } from './service.js';
+import { getDocument, ingestDocuments, listDocuments, reingestKnowledgeBase } from './service.js';
 
 // Mounted under /api by app.ts (requireAuth already applied).
 export const router = Router();
@@ -19,8 +19,8 @@ router.post(
 // POST /api/documents/reingest  [admin — middleware/policy.ts] — re-runs the loader over data/knowledge_base/
 router.post(
   '/documents/reingest',
-  asyncHandler(async (_req, res) => {
-    res.json(await reingestFromDisk());
+  asyncHandler(async (req, res) => {
+    res.json(await reingestKnowledgeBase(req.app.locals.knowledgeBase));
   }),
 );
 

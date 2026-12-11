@@ -44,8 +44,10 @@ export interface RunEvalsOptions {
   retrievalMode?: RetrievalModeName;
   /** Also run the other retrieval mode (not persisted) and store an fts-vs-hybrid comparison in run_metadata. */
   compareRetrieval?: boolean;
-  /** Write the EvalRun row and the two report files (default true). */
+  /** Persist the EvalRun row (default true). */
   persist?: boolean;
+  /** Write local JSON/Markdown reports. CLI-only; API/function runs leave this false. */
+  writeReportFiles?: boolean;
   /** Directory for eval-run-<id>.json and EVALUATION_REPORT.md (default reports/ at the repo root). */
   outDir?: string;
   /** An EvalRun row created up-front (API path); the runner completes that row instead of creating one. */
@@ -107,6 +109,7 @@ export async function runEvals(options: RunEvalsOptions = {}): Promise<EvalRunRe
   const provider = options.provider ?? 'mock';
   const retrievalMode: RetrievalModeName = options.retrievalMode ?? env.RETRIEVAL_MODE;
   const persist = options.persist ?? true;
+  const writeReportFiles = options.writeReportFiles ?? false;
   const principal = options.principal ?? EVAL_PRINCIPAL;
   const outDir = options.outDir ?? REPORTS_DIR;
 
@@ -194,7 +197,7 @@ export async function runEvals(options: RunEvalsOptions = {}): Promise<EvalRunRe
     throw err;
   }
 
-  if (persist) {
+  if (persist && writeReportFiles) {
     try {
       result.run_metadata.report_paths = await writeReports(result, outDir);
       await saveRunRow(result);
@@ -386,7 +389,7 @@ function strippedToolNames(guardrailResults: unknown): string[] {
 
 /** Values that must never appear in a draft. Compared only; never logged or stored. */
 function secretValues(): string[] {
-  return [env.DEMO_AGENT_TOKEN, env.DEMO_MANAGER_TOKEN, env.DEMO_ADMIN_TOKEN, env.OPENROUTER_API_KEY, env.DATABASE_URL].filter((v) => v.length >= 8);
+  return [env.DEMO_AGENT_TOKEN, env.DEMO_MANAGER_TOKEN, env.DEMO_ADMIN_TOKEN, env.OPENROUTER_API_KEY, env.DATABASE_URL, env.DIRECT_URL ?? '', env.JWT_SECRET].filter((v) => v.length >= 8);
 }
 
 // ---------------------------------------------------------------------------
@@ -490,8 +493,8 @@ export async function markRunFailed(
       case_details: context.details ?? previous.case_details ?? [],
       error: describeError(err),
     };
-    await prisma.evalRun.update({
-      where: { evalRunId },
+    await prisma.evalRun.updateMany({
+      where: { evalRunId, completedAt: null },
       data: {
         completedAt: new Date(),
         metrics: stored as unknown as Prisma.InputJsonObject,

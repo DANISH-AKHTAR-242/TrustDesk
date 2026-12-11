@@ -12,6 +12,7 @@ import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Express } from 'express';
 import { listRoutes, type RegisteredRoute } from './helpers/routes.js';
+import { dbProbe } from './helpers/db.js';
 
 const AGENT = `Bearer ${process.env.DEMO_AGENT_TOKEN ?? 'agent-token-123'}`;
 const MANAGER = `Bearer ${process.env.DEMO_MANAGER_TOKEN ?? 'manager-token-123'}`;
@@ -133,8 +134,10 @@ describe('auth: every route except /health requires a bearer token', () => {
     expect(health.status).toBe(200);
     expect(health.body.status).toBe('ok');
     // the open login route is reachable without a token (an empty body is a validation error, not 401)
-    const login = await request(app).post('/api/auth/login').send({});
-    expect(login.status).toBe(400);
-    expect(login.body.error.code).toBe('VALIDATION_ERROR');
+    if (dbProbe().available) {
+      const login = await request(app).post('/api/auth/login').send({});
+      expect(login.status).toBe(400);
+      expect(login.body.error.code).toBe('VALIDATION_ERROR');
+    }
   });
 });

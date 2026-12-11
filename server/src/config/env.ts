@@ -6,6 +6,8 @@ export const DEFAULT_JWT_SECRET = 'trustdesk-dev-jwt-secret-change-me';
 // Every variable listed in server/.env.example. Keep the two in sync.
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
+  /** Direct, non-pooled database URL used by Prisma migration/admin commands. */
+  DIRECT_URL: z.string().min(1).optional(),
   PORT: z.coerce.number().int().positive().default(4000),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   AI_PROVIDER: z.enum(['mock', 'openrouter']).default('mock'),
@@ -25,9 +27,13 @@ const envSchema = z.object({
   JWT_TTL_SECONDS: z.coerce.number().int().positive().default(12 * 60 * 60),
   /** Password given to the three seeded demo users (agent/manager/admin@trustdesk.local). */
   DEMO_USER_PASSWORD: z.string().min(4).default('trustdesk-demo'),
-  DEMO_AGENT_TOKEN: z.string().min(1),
-  DEMO_MANAGER_TOKEN: z.string().min(1),
-  DEMO_ADMIN_TOKEN: z.string().min(1),
+  DEMO_AGENT_TOKEN: z.string().default(''),
+  DEMO_MANAGER_TOKEN: z.string().default(''),
+  DEMO_ADMIN_TOKEN: z.string().default(''),
+  ALLOW_DEMO_TOKENS: z
+    .enum(['true', 'false'])
+    .default(process.env.NODE_ENV === 'production' ? 'false' : 'true')
+    .transform((value) => value === 'true'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 
@@ -42,10 +48,29 @@ const envSchemaChecked = envSchema.superRefine((e, ctx) => {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['AI_PRICE_TABLE_JSON'], message: err instanceof Error ? err.message : String(err) });
     }
   }
-  if (e.NODE_ENV === 'production' && e.JWT_SECRET === DEFAULT_JWT_SECRET) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['JWT_SECRET'], message: 'the default development secret cannot be used with NODE_ENV=production' });
+  if (e.NODE_ENV === 'production' && (e.JWT_SECRET.length < 32 || isWeakJwtSecret(e.JWT_SECRET))) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['JWT_SECRET'],
+      message: 'production requires a random JWT secret of at least 32 characters; defaults and guessable secrets are rejected',
+    });
+  }
+  if (e.NODE_ENV === 'production' && !e.DIRECT_URL) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['DIRECT_URL'], message: 'a direct database URL is required in production for migrations and administrative commands' });
+  }
+  if (e.ALLOW_DEMO_TOKENS && !e.DEMO_AGENT_TOKEN && !e.DEMO_MANAGER_TOKEN && !e.DEMO_ADMIN_TOKEN) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['ALLOW_DEMO_TOKENS'], message: 'at least one DEMO_*_TOKEN must be configured when demo tokens are enabled' });
   }
 });
+
+function isWeakJwtSecret(value: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  return (
+    normalized === DEFAULT_JWT_SECRET ||
+    /^(.)\1+$/.test(normalized) ||
+    ['secret', 'password', 'jwt-secret', 'changeme', 'change-me', 'trustdesk-secret'].some((weak) => normalized.includes(weak))
+  );
+}
 
 /** Parses the price-table override the way src/ai/pricing.ts does; throws a readable message on bad input. */
 export function validatePriceTableJson(raw: string): void {
@@ -65,7 +90,7 @@ function loadEnv(): Env {
     const lines = parsed.error.issues.map((issue) => {
       const name = issue.path.join('.');
       const reason =
-        issue.code === 'invalid_type' && issue.received === 'undefined' ? 'missing' : issue.message;
+        issue.code === 'invalid_type' && /received undefined/i.test(issue.message) ? 'missing' : issue.message;
       return `  - ${name}: ${reason}`;
     });
     throw new Error(

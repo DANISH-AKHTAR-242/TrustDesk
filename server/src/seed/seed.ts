@@ -16,6 +16,7 @@ import { loadKnowledgeBase } from '../modules/knowledge/loader.js';
 import { persistParsedDocument } from '../modules/knowledge/service.js';
 import { hashPassword } from '../modules/auth/passwords.js';
 import { env } from '../config/env.js';
+import { assertTestDatabase } from '../../scripts/test-db-guard.cjs';
 
 interface RawCustomer {
   customer_id: string;
@@ -269,7 +270,12 @@ async function main(): Promise<void> {
   const reset = process.argv.includes('--reset');
   console.log(`Seeding TrustDesk from ${DATA_DIR}${reset ? ' (reset first)' : ''}`);
 
-  if (reset) await resetDatabase();
+  if (reset) {
+    if (process.env.VERCEL || env.NODE_ENV === 'production') throw new Error('Reset is forbidden in Vercel and production');
+    assertTestDatabase(process.env.DATABASE_URL, 'DATABASE_URL');
+    await resetDatabase();
+  }
+  if (env.NODE_ENV === 'production' && env.DEMO_USER_PASSWORD === 'trustdesk-demo') throw new Error('Set a non-default DEMO_USER_PASSWORD before production seeding');
 
   await seedUsers();
   await seedCustomers();

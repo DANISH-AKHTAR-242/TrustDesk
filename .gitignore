@@ -16,6 +16,7 @@ node_modules/
 dist/
 coverage/
 *.tsbuildinfo
+/server/generated/
 
 # --- local environment (holds API keys and secrets) ---
 .env
@@ -34,3 +35,8 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# Vercel project links and downloaded environment files
+.vercel/
+.env.*
+!.env.example

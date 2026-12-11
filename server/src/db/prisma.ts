@@ -10,6 +10,6 @@ export const prisma: PrismaClient =
     log: env.LOG_LEVEL === 'debug' || env.LOG_LEVEL === 'trace' ? ['query', 'warn', 'error'] : ['warn', 'error'],
   });
 
-if (env.NODE_ENV !== 'production') {
-  globalForPrisma.prisma = prisma;
-}
+// Vercel reuses modules between invocations; cache in every environment so a warm
+// instance never constructs another pool. DATABASE_URL itself must point at a pooler.
+globalForPrisma.prisma = prisma;

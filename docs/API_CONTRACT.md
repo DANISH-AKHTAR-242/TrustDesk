@@ -239,6 +239,7 @@ Expected behavior:
 - Run all or selected cases from `data/eval_cases.jsonl`.
 - Report triage accuracy, citation coverage, allowed/disallowed action safety, and escalation behavior.
 - Store eval run summaries.
+- `POST /api/eval-runs` awaits the bounded evaluation and returns `201` only after PostgreSQL contains a terminal `completed` result. Failures are persisted as `failed` before the error response; the API never starts detached work or writes report files. The local CLI remains the report-generating interface.
 
 Example response:
 
@@ -270,6 +271,7 @@ Use consistent API errors. At minimum, represent:
 - Validation errors.
 - Authentication failures.
 - Authorization failures.
+- Rate-limit failures (`429 RATE_LIMITED` with `Retry-After`).
 - Missing resources.
 - Guardrail failures.
 - Tool execution failures.
